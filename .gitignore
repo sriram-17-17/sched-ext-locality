@@ -1,0 +1,7 @@
+build/
+*.o
+*.skel.h
+perf.data*
+results/raw/
+__pycache__/
+*.pyc
