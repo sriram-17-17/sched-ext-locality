@@ -3,12 +3,25 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-LABEL="${1:?usage: collect_runs.sh <label> [runs]}"
+LABEL="${1:?usage: collect_runs.sh <label> [runs] [workload]}"
 RUNS="${2:-10}"
+WORKLOAD="${3:-cache}"
 
-THREADS=8
-WORKING_SET_MB=4
-ITERATIONS=5000
+PARANOID=$(cat /proc/sys/kernel/perf_event_paranoid)
+if (( PARANOID > 0 )); then
+    echo "ERROR: kernel.perf_event_paranoid=$PARANOID"
+    echo "Run: sudo sysctl -w kernel.perf_event_paranoid=0"
+    exit 1
+fi
+
+if [[ "$WORKLOAD" == "cache" ]]; then
+    CMD=("$ROOT_DIR/build/cache_walk" 8 4 5000)
+elif [[ "$WORKLOAD" == "compute" ]]; then
+    CMD=("$ROOT_DIR/build/compute" 8 300000000)
+else
+    echo "Unknown workload: $WORKLOAD"
+    exit 1
+fi
 
 OUT="$ROOT_DIR/results/raw/$LABEL"
 mkdir -p "$OUT"
@@ -20,10 +33,7 @@ for i in $(seq 1 "$RUNS"); do
         -x, \
         -o "$OUT/run_${i}.csv" \
         -e duration_time,task-clock,context-switches,cpu-migrations,cycles,instructions,cache-references,cache-misses \
-        "$ROOT_DIR/build/cache_walk" \
-        "$THREADS" \
-        "$WORKING_SET_MB" \
-        "$ITERATIONS"
+        "${CMD[@]}"
 
     sleep 1
 done
