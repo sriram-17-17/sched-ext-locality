@@ -6,6 +6,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LABEL="${1:?usage: collect_runs.sh <label> [runs] [workload]}"
 RUNS="${2:-10}"
 WORKLOAD="${3:-cache}"
+THREADS="${4:-8}"
 
 PARANOID=$(cat /proc/sys/kernel/perf_event_paranoid)
 if (( PARANOID > 0 )); then
@@ -15,15 +16,21 @@ if (( PARANOID > 0 )); then
 fi
 
 if [[ "$WORKLOAD" == "cache" ]]; then
-    CMD=("$ROOT_DIR/build/cache_walk" 8 4 5000)
+    CMD=("$ROOT_DIR/build/cache_walk" "$THREADS" 4 5000)
 elif [[ "$WORKLOAD" == "compute" ]]; then
-    CMD=("$ROOT_DIR/build/compute" 8 300000000)
+    CMD=("$ROOT_DIR/build/compute" "$THREADS" 300000000)
+elif [[ "$WORKLOAD" == "wakeup" ]]; then
+    CMD=("$ROOT_DIR/build/wakeup_load" "$THREADS" 8)
 else
     echo "Unknown workload: $WORKLOAD"
     exit 1
 fi
 
 OUT="$ROOT_DIR/results/raw/$LABEL"
+if [[ -e "$OUT/run_1.csv" ]]; then
+    echo "ERROR: Results already exist: $OUT" >&2
+    exit 1
+fi
 mkdir -p "$OUT"
 
 for i in $(seq 1 "$RUNS"); do

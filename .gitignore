@@ -5,3 +5,4 @@ perf.data*
 results/raw/
 __pycache__/
 *.pyc
+/results/archive/

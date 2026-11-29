@@ -42,7 +42,7 @@ struct {
 	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
 	__uint(key_size, sizeof(u32));
 	__uint(value_size, sizeof(u64));
-	__uint(max_entries, 2);			/* [local, global] */
+	__uint(max_entries, 7);			/* [local, global] */
 } stats SEC(".maps");
 
 static void stat_inc(u32 idx)
@@ -52,18 +52,54 @@ static void stat_inc(u32 idx)
 		(*cnt_p)++;
 }
 
-s32 BPF_STRUCT_OPS(simple_select_cpu, struct task_struct *p, s32 prev_cpu, u64 wake_flags)
+s32 BPF_STRUCT_OPS(simple_select_cpu,
+                   struct task_struct *p,
+                   s32 prev_cpu,
+                   u64 wake_flags)
 {
-	bool is_idle = false;
-	s32 cpu;
+    bool is_idle = false;
+    s32 cpu;
 
-	cpu = scx_bpf_select_cpu_dfl(p, prev_cpu, wake_flags, &is_idle);
-	if (is_idle) {
-		stat_inc(0);	/* count local queueing */
-		scx_bpf_dsq_insert(p, SCX_DSQ_LOCAL, SCX_SLICE_DFL, 0);
-	}
+    /* 1. Preserve previous-CPU locality when possible. */
+    if (prev_cpu >= 0 &&
+        bpf_cpumask_test_cpu(prev_cpu, p->cpus_ptr) &&
+        scx_bpf_test_and_clear_cpu_idle(prev_cpu)) {
+        stat_inc(2);
+        cpu = prev_cpu;
+        is_idle = true;
+        goto out;
+    }
 
-	return cpu;
+    /* 2. Prefer a fully idle physical core. */
+    cpu = scx_bpf_pick_idle_cpu(p->cpus_ptr,
+                               SCX_PICK_IDLE_CORE);
+    if (cpu >= 0) {
+        stat_inc(3);
+        is_idle = true;
+        goto out;
+    }
+
+    /* 3. Fall back to any idle logical CPU. */
+    cpu = scx_bpf_pick_idle_cpu(p->cpus_ptr, 0);
+    if (cpu >= 0) {
+        stat_inc(5);
+        is_idle = true;
+        goto out;
+    }
+
+    /* 4. Fall back to the default selection policy. */
+    stat_inc(6);
+    cpu = scx_bpf_select_cpu_dfl(
+        p, prev_cpu, wake_flags, &is_idle);
+
+out:
+    if (is_idle) {
+        stat_inc(0);
+        scx_bpf_dsq_insert(
+            p, SCX_DSQ_LOCAL, SCX_SLICE_DFL, 0);
+    }
+
+    return cpu;
 }
 
 void BPF_STRUCT_OPS(simple_enqueue, struct task_struct *p, u64 enq_flags)
@@ -148,4 +184,4 @@ SCX_OPS_DEFINE(simple_ops,
 	       .enable			= (void *)simple_enable,
 	       .init			= (void *)simple_init,
 	       .exit			= (void *)simple_exit,
-	       .name			= "topology");
+	       .name = "topology");

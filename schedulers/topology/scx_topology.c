@@ -43,12 +43,12 @@ static void read_stats(struct scx_topology *skel, __u64 *stats)
 {
 	int nr_cpus = libbpf_num_possible_cpus();
 	assert(nr_cpus > 0);
-	__u64 cnts[2][nr_cpus];
+	__u64 cnts[7][nr_cpus];
 	__u32 idx;
 
-	memset(stats, 0, sizeof(stats[0]) * 2);
+	memset(stats, 0, sizeof(stats[0]) * 7);
 
-	for (idx = 0; idx < 2; idx++) {
+	for (idx = 0; idx < 7; idx++) {
 		int ret, cpu;
 
 		ret = bpf_map_lookup_elem(bpf_map__fd(skel->maps.stats),
@@ -91,10 +91,12 @@ restart:
 	link = SCX_OPS_ATTACH(skel, simple_ops, scx_topology);
 
 	while (!exit_req && !UEI_EXITED(skel, uei)) {
-		__u64 stats[2];
+		__u64 stats[7];
 
 		read_stats(skel, stats);
-		printf("local=%llu global=%llu\n", stats[0], stats[1]);
+		printf("local=%llu global=%llu prev=%llu idle_core=%llu sibling=%llu any_idle=%llu fallback=%llu\n",
+       stats[0], stats[1], stats[2], stats[3],
+       stats[4], stats[5], stats[6]);
 		fflush(stdout);
 		sleep(1);
 	}
